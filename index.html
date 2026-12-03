@@ -513,6 +513,8 @@ table.inv tr.flash td{animation:rowFlash .9s ease-out}
     <div class="picker-search">
       <input type="text" id="pickerSearch" placeholder="🔍 Поиск по названию, артикулу или коду 1С..." autocomplete="off">
       <div class="picker-toolbar">
+        <button type="button" id="btnFolderRow" title="Открыть папку, где лежит позиция этой строки">📁 Папка этой</button>
+        <button type="button" id="btnFolderLast" title="Открыть последнюю открытую папку">↩ Последняя открытая</button>
         <button type="button" id="btnCollapseAll">⊟ Свернуть</button>
         <button type="button" id="btnExpandAll">⊞ Развернуть</button>
       </div>
@@ -1271,12 +1273,18 @@ function initUI() {
   function nodeMatches(node,filter){if(!filter)return true;const f=filter.toLowerCase();if(String(node.name||'').toLowerCase().includes(f))return true;if(node.article&&String(node.article).toLowerCase().includes(f))return true;if(node.id&&String(node.id).toLowerCase().includes(f))return true;if(node.children&&node.children.some(ch=>nodeMatches(ch,filter)))return true;return false;}
   function collectAllFolderIds(tree,acc){for(const node of tree){if(isFolderNode(node)){acc.add(node.id);if(node.children)collectAllFolderIds(node.children,acc);}}return acc;}
 
+  let pickerLastPath=[];
+  function pickerExpandRowFolder(row){
+    if(!row) return;
+    let path = Array.isArray(row._nomPath) && row._nomPath.length ? row._nomPath : null;
+    if(!path && row.nomId && NOMENCLATURE && NOMENCLATURE.tree){ path = findNodePath(NOMENCLATURE.tree,row.nomId,[]); }
+    if(path) path.forEach(id => pickerExpanded.add(id));
+  }
   async function openPicker(idx){
     pickerTargetIdx=idx;pickerSelected.node=null;pickerFilter='';pickerExpanded.clear();
-    const row = ROWS[idx];
-    if(row && Array.isArray(row._nomPath) && row._nomPath.length){
-      row._nomPath.forEach(id => pickerExpanded.add(id));
-    }
+    /* по умолчанию открывается последняя открытая папка (общая для всех строк счёта); если её нет - папка позиции строки */
+    if(pickerLastPath.length) pickerLastPath.forEach(id => pickerExpanded.add(id));
+    else pickerExpandRowFolder(ROWS[idx]);
     document.getElementById('pickerSearch').value='';
     document.getElementById('pickerModal').classList.add('open');
     const treeEl=document.getElementById('pickerTree');
@@ -1346,7 +1354,7 @@ function initUI() {
       row.addEventListener('click',()=>{
         const id=row.getAttribute('data-id'),type=row.getAttribute('data-type');
         const node=findNode(NOMENCLATURE.tree,id);if(!node)return;
-        if(type==='folder'){if(pickerExpanded.has(id))pickerExpanded.delete(id);else pickerExpanded.add(id);renderPickerTree();}
+        if(type==='folder'){if(pickerExpanded.has(id))pickerExpanded.delete(id);else{pickerExpanded.add(id);pickerLastPath=(findNodePath(NOMENCLATURE.tree,id,[])||[]).concat([id]);}renderPickerTree();}
         else{pickerSelected.node=node;renderPickerTree();}
       });
       if(row.getAttribute('data-type')==='item'){
@@ -1381,6 +1389,17 @@ function initUI() {
   document.getElementById('btnPickerCancel').addEventListener('click',closePicker);
   document.getElementById('pickerModal').addEventListener('click',e=>{if(e.target===document.getElementById('pickerModal'))closePicker();});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('pickerModal').classList.contains('open'))closePicker();});
+  document.getElementById('btnFolderRow').addEventListener('click',()=>{
+    if(!NOMENCLATURE||!NOMENCLATURE.tree)return;
+    pickerExpanded.clear();pickerFilter='';document.getElementById('pickerSearch').value='';
+    pickerExpandRowFolder(ROWS[pickerTargetIdx]);renderPickerTree();
+    const sel=document.querySelector('#pickerTree .picker-row.selected');if(sel)sel.scrollIntoView({block:'center'});
+  });
+  document.getElementById('btnFolderLast').addEventListener('click',()=>{
+    if(!NOMENCLATURE||!NOMENCLATURE.tree)return;
+    pickerExpanded.clear();pickerFilter='';document.getElementById('pickerSearch').value='';
+    pickerLastPath.forEach(id=>pickerExpanded.add(id));renderPickerTree();
+  });
   document.getElementById('btnCollapseAll').addEventListener('click',()=>{pickerExpanded.clear();renderPickerTree();});
   document.getElementById('btnExpandAll').addEventListener('click',()=>{if(!NOMENCLATURE||!NOMENCLATURE.tree)return;collectAllFolderIds(NOMENCLATURE.tree,pickerExpanded);renderPickerTree();});
 

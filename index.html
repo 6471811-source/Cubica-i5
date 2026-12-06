@@ -76,6 +76,13 @@ table.inv tr.flash td{animation:rowFlash .9s ease-out}
 .slider-wrap{display:flex;align-items:center;gap:12px;flex:1;min-width:280px}
 .slider-wrap input[type=range]{flex:1;accent-color:#e10004;height:4px}
 .slider-val{font-weight:800;color:#e10004;font-size:14px;min-width:80px;text-align:right;font-variant-numeric:tabular-nums}
+.cargo-strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 0;padding:12px 14px;background:#f2f7fd;border:1px solid #cfe3ff;border-radius:10px}
+.cargo-strip .deal-label{min-width:0;color:#1565c0}
+.cargo-chip{font-size:13px;color:#1a1a1a;background:#fff;border:1px solid #cfe3ff;border-radius:20px;padding:5px 13px}
+.cargo-chip b{font-variant-numeric:tabular-nums;color:#1565c0}
+.cargo-note{font-size:11.5px;color:#b26a00;flex-basis:100%}
+.cargo-recalc{padding:5px 12px;font-size:12px;font-weight:700;border-radius:8px;border:1px solid #1565c0;background:#fff;color:#1565c0;cursor:pointer;font-family:inherit}
+.cargo-recalc:hover{background:#1565c0;color:#fff}
 .delivery-block{margin-top:18px;padding:18px;background:#fef9f0;border:1px solid #f0d896;border-radius:10px}
 .delivery-block .dt{font-size:11px;font-weight:800;color:#b26a00;text-transform:uppercase;letter-spacing:.6px;margin-bottom:12px}
 .delivery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 18px}
@@ -380,11 +387,12 @@ table.inv tr.flash td{animation:rowFlash .9s ease-out}
           <span class="slider-val" id="deliveryDaysVal">3 дня</span>
         </div>
       </div>
+      <div class="cargo-strip" id="cargoStrip"><span class="deal-label">Груз по счёту:</span><span class="cargo-chip">Вес <b id="cgW">0</b> кг</span><span class="cargo-chip">Объём <b id="cgV">0</b> м³</span><span class="cargo-chip">Макс. длина <b id="cgL">0</b> мм</span><button type="button" class="cargo-recalc" id="cargoRecalc" title="Сбросить ручные правки и пересчитать по позициям счёта" style="display:none">Пересчитать по счёту</button><span class="cargo-note" id="cgNote"></span></div>
       <div class="delivery-block" id="deliveryBlock" style="display:none">
         <div class="dt">🚚 Данные для доставки</div>
         <div class="delivery-grid">
           <div class="delivery-field full"><label for="delAddress">Адрес доставки</label><input type="text" id="delAddress" placeholder="г. Минск, ул. Примерная, д. 1"></div>
-          <div class="delivery-field"><label for="delPhone">Контактный телефон</label><input type="text" id="delPhone" placeholder="+375 (29) 000-00-00"></div>
+          <div class="delivery-field"><label for="delPhone">Контактный телефон</label><input type="text" id="delPhone" placeholder="+375 29 123-45-67" inputmode="tel" maxlength="17"></div>
           <div class="delivery-field"><label for="delTime">Рекомендуемое время</label><input type="text" id="delTime" inputmode="numeric" placeholder="например: 09:00-15:00" maxlength="11"></div>
           <div class="delivery-field"><label for="delDate">Дата доставки</label><input type="date" id="delDate"></div>
           <div class="delivery-field"><label for="delWeight">Вес груза, кг</label><input type="number" id="delWeight" step="0.1" min="0" placeholder="0"></div>
@@ -693,6 +701,7 @@ function sumToWordsRU(total){
 }
 
 function normalizeRailLabel(label){return String(label).replace(/\s*\(объединено\)\s*$/i,'').replace(/\s+\d+\s*мм\s*$/i,'').trim();}
+function formatPhoneInput(str){let d=String(str).replace(/\D/g,'');if(d.indexOf('375')===0)d=d.slice(3);else if(d.length>9&&d.indexOf('80')===0)d=d.slice(2);d=d.slice(0,9);if(!d)return'';let o='+375 '+d.slice(0,2);if(d.length>2)o+=' '+d.slice(2,5);if(d.length>5)o+='-'+d.slice(5,7);if(d.length>7)o+='-'+d.slice(7,9);return o;}
 function formatTimeInput(str){const d=String(str).replace(/\D/g,'').slice(0,8);if(!d)return'';if(d.length<=2)return d;if(d.length<=4)return d.slice(0,2)+':'+d.slice(2);if(d.length<=6)return d.slice(0,2)+':'+d.slice(2,4)+'-'+d.slice(4);return d.slice(0,2)+':'+d.slice(2,4)+'-'+d.slice(4,6)+':'+d.slice(6,8);}
 function attachZeroSelect(inp){inp.addEventListener('focus',function(){const v=String(this.value).trim();if(v===''||/^0([.,]0+)?$/.test(v)){requestAnimationFrame(()=>this.select());}});}
 
@@ -1534,6 +1543,7 @@ function initUI() {
         weight:parseFloat(document.getElementById('delWeight').value)||0,
         volume:parseFloat(document.getElementById('delVolume').value)||0,
         maxLen:parseFloat(document.getElementById('delMaxLen').value)||0,
+        loadManual:!!window.__cargoManual,
         comment:document.getElementById('delComment').value.trim()
       }
     };
@@ -1593,7 +1603,31 @@ function initUI() {
   }
 
   /* Превью счёта */
+  function cargoCalc(){
+    let kg=0,m3=0,len=0,miss=0;
+    ROWS.forEach(r=>{
+      const q=CJ.rowQty(r); if(!(q>0)) return;
+      const e=rowEff(r); if(!e){ if(r.nomId) miss++; return; }
+      if(e.weightKg>0) kg+=e.weightKg*q; else miss++;
+      if(e.volumeM3>0) m3+=e.volumeM3*q;
+      if(e.lengthMm>0) len=Math.max(len,e.lengthMm);
+    });
+    return {kg:Math.round(kg*10)/10,m3:Math.round(m3*1000)/1000,len:len,miss:miss};
+  }
+  function updateCargo(){
+    if(!document.getElementById('cgW')) return;
+    const c=cargoCalc(), man=!!window.__cargoManual;
+    const f=(id,v)=>{const el=document.getElementById(id); if(el) el.value=v>0?v:'';};
+    if(!man){ f('delWeight',c.kg); f('delVolume',c.m3); f('delMaxLen',c.len); }
+    const w=parseFloat(document.getElementById('delWeight').value)||0, v=parseFloat(document.getElementById('delVolume').value)||0, l=parseFloat(document.getElementById('delMaxLen').value)||0;
+    document.getElementById('cgW').textContent=String(w).replace('.',',');
+    document.getElementById('cgV').textContent=String(v).replace('.',',');
+    document.getElementById('cgL').textContent=String(l);
+    document.getElementById('cargoRecalc').style.display=man?'':'none';
+    document.getElementById('cgNote').textContent=man?'Значения изменены вручную.':(c.miss?'У части позиций в справочнике журнала не заполнены вес или объём, расчёт неполный ('+c.miss+' поз.).':'');
+  }
   function renderPreview(){
+    try{updateCargo();}catch(e){}
     const deal=getDeal(),buyer=getBuyer();
     const invNo=getInvoiceNumber();
     const invDate=new Date().toLocaleDateString('ru-RU');
@@ -2054,7 +2088,7 @@ function initUI() {
       if(PREFILL_DEAL.delivery){const radio=document.querySelector('input[name="delivery"][value="'+PREFILL_DEAL.delivery+'"]');if(radio)radio.checked=true;}
       if(PREFILL_DEAL.payment!=null){const slider=document.getElementById('prepaySlider');slider.value=String(PREFILL_DEAL.payment);document.getElementById('prepayVal').textContent=slider.value+' %';}
       if(PREFILL_DEAL.days!=null){const s=document.getElementById('deliveryDaysSlider');s.value=String(PREFILL_DEAL.days);const d=parseInt(s.value,10);document.getElementById('deliveryDaysVal').textContent=d+' '+declOfNum(d,['день','дня','дней']);}
-      if(PREFILL_DEAL.deliveryData){const dd=PREFILL_DEAL.deliveryData;if(dd.address)document.getElementById('delAddress').value=dd.address;if(dd.phone)document.getElementById('delPhone').value=dd.phone;if(dd.time)document.getElementById('delTime').value=formatTimeInput(dd.time);if(dd.date)document.getElementById('delDate').value=dd.date;if(dd.weight)document.getElementById('delWeight').value=dd.weight;if(dd.volume)document.getElementById('delVolume').value=dd.volume;if(dd.maxLen)document.getElementById('delMaxLen').value=dd.maxLen;if(dd.comment)document.getElementById('delComment').value=dd.comment;}
+      if(PREFILL_DEAL.deliveryData){const dd=PREFILL_DEAL.deliveryData;if(dd.address)document.getElementById('delAddress').value=dd.address;if(dd.phone)document.getElementById('delPhone').value=formatPhoneInput(dd.phone);if(dd.time)document.getElementById('delTime').value=formatTimeInput(dd.time);if(dd.date)document.getElementById('delDate').value=dd.date;window.__cargoManual=!!dd.loadManual;if(dd.weight)document.getElementById('delWeight').value=dd.weight;if(dd.volume)document.getElementById('delVolume').value=dd.volume;if(dd.maxLen)document.getElementById('delMaxLen').value=dd.maxLen;if(dd.comment)document.getElementById('delComment').value=dd.comment;}
     }
 
     { const sl = document.getElementById('resSlider'); sl.value = String(RESERVE_PCT); document.getElementById('resVal').textContent = RESERVE_PCT + ' %';
@@ -2107,6 +2141,10 @@ function initUI() {
     document.querySelectorAll('input[name="delivery"]').forEach(el=>el.addEventListener('input',toggleDeliveryBlock));
     const delTimeEl=document.getElementById('delTime');
     delTimeEl.addEventListener('input',function(){const caretAtEnd=this.selectionStart===this.value.length;this.value=formatTimeInput(this.value);if(caretAtEnd)this.setSelectionRange(this.value.length,this.value.length);renderPreview();renderTruckViz();});
+    const delPhoneEl=document.getElementById('delPhone');
+    delPhoneEl.addEventListener('input',function(){this.value=formatPhoneInput(this.value);});
+    ['delWeight','delVolume','delMaxLen'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',()=>{window.__cargoManual=true;});});
+    document.getElementById('cargoRecalc').addEventListener('click',()=>{window.__cargoManual=false;updateCargo();renderPreview();renderTruckViz();});
     ['delAddress','delPhone','delDate','delWeight','delVolume','delMaxLen','delComment'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',()=>{renderPreview();renderTruckViz();});});
     ['delWeight','delVolume','delMaxLen'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('blur',()=>{attachZeroSelect(el);});});
     document.getElementById('prepayVal').textContent=document.getElementById('prepaySlider').value+' %';

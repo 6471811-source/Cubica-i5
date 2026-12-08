@@ -93,14 +93,6 @@ table.inv tr.flash td{animation:rowFlash .9s ease-out}
 .delivery-field input:focus{outline:none;border-color:#e10004;box-shadow:0 0 0 3px rgba(225,0,4,.15)}
 .btn-logist{margin-top:14px;padding:11px 20px;font-size:13px;font-weight:700;border-radius:8px;cursor:pointer;font-family:inherit;border:none;background:#b26a00;color:#fff}
 .btn-logist:hover{background:#8f5500}
-.truck-viz-wrap{margin-top:16px;padding:14px 16px 12px;background:#fff;border:1px solid #f0d896;border-radius:10px}
-.truck-viz-title{font-size:11px;font-weight:800;color:#b26a00;text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-.truck-viz-title .badge{font-size:10.5px;font-weight:800;padding:4px 10px;border-radius:20px;background:#b26a00;color:#fff;letter-spacing:.3px}
-.truck-viz-title .badge.warn{background:#f9a825}
-.truck-viz-title .badge.over{background:#d32f2f}
-.truck-viz-svg{width:100%;height:auto;display:block;border-radius:8px;background:#fafbfc}
-.truck-viz-legend{display:flex;gap:18px;font-size:11.5px;color:#666;margin-top:8px;flex-wrap:wrap}
-.truck-viz-legend b{color:#1a1a1a;font-weight:700}
 .buyer-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 18px}
 .buyer-grid .full{grid-column:1 / -1}
 .buyer-field{display:flex;flex-direction:column;gap:5px}
@@ -400,12 +392,7 @@ table.inv tr.flash td{animation:rowFlash .9s ease-out}
           <div class="delivery-field"><label for="delMaxLen">Макс. длина груза, мм</label><input type="number" id="delMaxLen" step="100" min="0" placeholder="0"></div>
           <div class="delivery-field full"><label for="delComment">Комментарий для логиста</label><input type="text" id="delComment" placeholder="например: набрать за 1 час, позвонить за час до приезда"></div>
         </div>
-        <div class="truck-viz-wrap" id="truckVizWrap" style="display:none">
-          <div class="truck-viz-title"><span>🚛 Схема загрузки автомобиля</span><span class="badge" id="truckBadge">—</span></div>
-          <div id="truckViz"></div>
-          <div class="truck-viz-legend" id="truckLegend"></div>
-        </div>
-        <button type="button" class="btn-logist" id="btnLogist">📋 Сформировать заявку логисту</button>
+        <button type="button" class="btn-logist" id="btnLogist">📋 Заявка логисту</button>
       </div>
     </div>
 
@@ -1554,53 +1541,6 @@ function initUI() {
   }
 
   /* Визуализация загрузки */
-  function renderTruckViz(){
-    const wrap=document.getElementById('truckVizWrap');
-    const container=document.getElementById('truckViz');
-    const badge=document.getElementById('truckBadge');
-    const legend=document.getElementById('truckLegend');
-    if(!wrap)return;
-    const mode=document.querySelector('input[name="delivery"]:checked').value;
-    const weight=parseFloat(document.getElementById('delWeight').value)||0;
-    const volume=parseFloat(document.getElementById('delVolume').value)||0;
-    const maxLen=parseFloat(document.getElementById('delMaxLen').value)||0;
-    if(mode!=='delivery'||(weight===0&&volume===0)){wrap.style.display='none';return;}
-    wrap.style.display='block';
-    const trucks=[{name:'Бус',maxW:1500,maxV:12,maxL:4300},{name:'Тент 5 т',maxW:5000,maxV:35,maxL:6200},{name:'Фура 20 т',maxW:20000,maxV:82,maxL:13600}];
-    let truck=trucks[trucks.length-1];
-    for(const t of trucks){if(weight<=t.maxW&&volume<=t.maxV&&maxLen<=t.maxL){truck=t;break;}}
-    const fillW=truck.maxW?weight/truck.maxW:0,fillV=truck.maxV?volume/truck.maxV:0;
-    const fill=Math.min(1,Math.max(fillW,fillV)),fillPct=Math.round(fill*100);
-    badge.textContent=truck.name+' · '+fillPct+'%';
-    badge.classList.remove('warn','over');
-    if(fillPct>90)badge.classList.add('over');else if(fillPct>60)badge.classList.add('warn');
-    const color=fillPct>90?'#d32f2f':(fillPct>60?'#f9a825':'#2e7d32');
-    const W=720,H=240;
-    const cabX=20,cabY=90,cabW=105,cabH=85;
-    const trX=125,trY=55,trW=565,trH=120;
-    const wheelY=trY+trH+14,wheelR=15;
-    const cols=11,rows=4,padX=10,padY=10;
-    const innerW=trW-padX*2,innerH=trH-padY*2;
-    const boxW=innerW/cols,boxH=innerH/rows;
-    const totalBoxes=cols*rows,fillBoxes=Math.round(totalBoxes*fill);
-    let boxesSvg='';
-    for(let i=0;i<totalBoxes;i++){
-      const row=Math.floor(i/cols),col=i%cols;
-      const x=trX+padX+col*boxW,y=trY+padY+row*boxH;
-      const filled=i<fillBoxes;
-      if(filled){boxesSvg+=`<rect x="${(x+1.5).toFixed(1)}" y="${(y+1.5).toFixed(1)}" width="${(boxW-3).toFixed(1)}" height="${(boxH-3).toFixed(1)}" fill="${color}" opacity="0.88" rx="2"/>`;boxesSvg+=`<line x1="${(x+2).toFixed(1)}" y1="${(y+boxH/2).toFixed(1)}" x2="${(x+boxW-2).toFixed(1)}" y2="${(y+boxH/2).toFixed(1)}" stroke="#ffffff" stroke-width="0.8" opacity="0.55"/>`;}
-      else boxesSvg+=`<rect x="${(x+1.5).toFixed(1)}" y="${(y+1.5).toFixed(1)}" width="${(boxW-3).toFixed(1)}" height="${(boxH-3).toFixed(1)}" fill="none" stroke="#e0e0e0" stroke-width="0.8" stroke-dasharray="3,3" rx="2"/>`;
-    }
-    const wheelXs=[cabX+cabW/2,trX+70,trX+trW-130,trX+trW-45];
-    let wheelsSvg='';
-    for(const wx of wheelXs){wheelsSvg+=`<circle cx="${wx}" cy="${wheelY}" r="${wheelR}" fill="#2a2a2a"/>`;wheelsSvg+=`<circle cx="${wx}" cy="${wheelY}" r="${wheelR-5}" fill="#9aa0a6"/>`;wheelsSvg+=`<circle cx="${wx}" cy="${wheelY}" r="3" fill="#4a4a4a"/>`;}
-    const cabSvg=`<path d="M ${cabX} ${cabY+cabH} L ${cabX} ${cabY+22} Q ${cabX} ${cabY} ${cabX+22} ${cabY} L ${cabX+cabW} ${cabY} L ${cabX+cabW} ${cabY+cabH} Z" fill="#f0f0f0" stroke="#333" stroke-width="2" stroke-linejoin="round"/><rect x="${cabX+8}" y="${cabY+12}" width="${cabW-24}" height="38" fill="#a5c9e8" stroke="#333" stroke-width="1.5" rx="3"/><rect x="${cabX+cabW-5}" y="${cabY+8}" width="10" height="60" fill="#e6e6e6" stroke="#333" stroke-width="1.2"/>`;
-    const trailerSvg=`<rect x="${trX}" y="${trY}" width="${trW}" height="${trH}" fill="#ffffff" stroke="#333" stroke-width="2" rx="4"/>`;
-    const groundY=wheelY+wheelR;
-    const groundSvg=`<line x1="8" y1="${groundY}" x2="${W-8}" y2="${groundY}" stroke="#cfcfcf" stroke-width="1.5"/>`;
-    container.innerHTML=`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="truck-viz-svg">${groundSvg}${cabSvg}${trailerSvg}${boxesSvg}${wheelsSvg}</svg>`;
-    legend.innerHTML=`<span><b>🚛 Машина:</b> ${truck.name}</span><span><b>⚖️ Вес:</b> ${weight} кг / ${truck.maxW} кг (${Math.round(fillW*100)}%)</span><span><b>📦 Объём:</b> ${volume} м³ / ${truck.maxV} м³ (${Math.round(fillV*100)}%)</span>${maxLen?`<span><b>📏 Макс. длина:</b> ${maxLen} мм</span>`:''}`;
-  }
 
   /* Превью счёта */
   function cargoCalc(){
@@ -1967,7 +1907,38 @@ function initUI() {
   }
   function showCopyMsg(){const m=document.getElementById('copyMsg');m.classList.add('show');setTimeout(()=>m.classList.remove('show'),2000);}
 
-  /* Заявка логисту */
+  /* Заявка логисту: то же, что «Отправить логисту» в карточке счёта журнала */
+  function sendToLogist(){
+    const CJ=window.CubicaJournal;
+    if(!CJ){alert('Ядро журнала недоступно');return;}
+    const mode=document.querySelector('input[name="delivery"]:checked').value;
+    if(mode!=='delivery'){alert('Сначала выберите «Доставка».');return;}
+    const d=getDeal().deliveryData;
+    if(!d.address||!d.phone||!d.date){alert('Заполните адрес, телефон и дату доставки');return;}
+    if(!saveToJournal(true))return;
+    const rec=CJ.get(currentRecordId); if(!rec){alert('Не удалось сохранить в журнал');return;}
+    const now=new Date(),nowTxt=now.toLocaleDateString('ru')+' '+now.toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'});
+    rec.logistics=rec.logistics||{}; const lg=rec.logistics;
+    lg.sheets=lg.sheets||[]; lg.sup=lg.sup||[]; lg.waybills=lg.waybills||[];
+    let del=lg.del||null, msg;
+    const fill=x=>{x.addr=d.address;x.phone=d.phone;x.time=d.time||'';x.date=d.date;x.comment=d.comment||'';x.kg=d.weight;x.m3=d.volume;x.len=d.maxLen;};
+    if(!del){
+      del={status:1,src:'i5',addr:'',phone:'',time:'',date:'',comment:'',kg:0,m3:0,len:0,man:{},carrier:'',ctype:'',loadDate:'',loadAddr:'Минский р-н, аг. Колодищи, территория учебного парка',term:'',freight:0,frVat:false,pay:'В течение 3 рабочих дней после получения оригиналов документов',extra:'',extraSet:false,driver:'',cphone:'',car:'',cp:0,upd:'',seen:true};
+      fill(del); lg.del=del; msg='Заявка отправлена логисту';
+    }else if(del.status===0){
+      fill(del); del.status=1; del.upd=''; msg='Заявка отправлена логисту';
+    }else if(del.status>=1&&del.status<=4){
+      if(!confirm('Заявка логисту уже есть. Обновить в ней данные доставки из счёта?'))return;
+      fill(del); del.upd=nowTxt; del.seen=false; msg='Данные заявки обновлены, логист увидит пометку «обновлено»';
+    }else if(del.status===6){
+      if(!confirm('Прежняя заявка отменена. Отправить логисту заново?'))return;
+      fill(del); del.status=1; del.upd=''; del.seen=true; msg='Заявка отправлена логисту';
+    }else{alert('По этому счёту доставка уже выполнена.');return;}
+    rec.history=rec.history||[]; rec.history.push({at:CJ.nowISO(),by:CJ.manager(),action:'заявка логисту из i5'});
+    if(!CJ.save(rec,{assignNumber:false})){alert('Не удалось сохранить заявку');return;}
+    alert('✓ '+msg);
+  }
+  /* Заявка логисту (старый текстовый вариант не используется) */
   function buildLogistText(){
     const deal=getDeal(),buyer=getBuyer(),d=deal.deliveryData;
     const lines=[];
@@ -2005,7 +1976,7 @@ function initUI() {
   function toggleDeliveryBlock(){
     const mode=document.querySelector('input[name="delivery"]:checked').value;
     document.getElementById('deliveryBlock').style.display=(mode==='delivery')?'block':'none';
-    renderPreview();renderTruckViz();
+    renderPreview();
   }
 
   /* Сохранение в журнал */
@@ -2140,12 +2111,12 @@ function initUI() {
     document.getElementById('deliveryDaysSlider').addEventListener('input',e=>{const d=parseInt(e.target.value,10);document.getElementById('deliveryDaysVal').textContent=d+' '+declOfNum(d,['день','дня','дней']);renderPreview();});
     document.querySelectorAll('input[name="delivery"]').forEach(el=>el.addEventListener('input',toggleDeliveryBlock));
     const delTimeEl=document.getElementById('delTime');
-    delTimeEl.addEventListener('input',function(){const caretAtEnd=this.selectionStart===this.value.length;this.value=formatTimeInput(this.value);if(caretAtEnd)this.setSelectionRange(this.value.length,this.value.length);renderPreview();renderTruckViz();});
+    delTimeEl.addEventListener('input',function(){const caretAtEnd=this.selectionStart===this.value.length;this.value=formatTimeInput(this.value);if(caretAtEnd)this.setSelectionRange(this.value.length,this.value.length);renderPreview();});
     const delPhoneEl=document.getElementById('delPhone');
     delPhoneEl.addEventListener('input',function(){this.value=formatPhoneInput(this.value);});
     ['delWeight','delVolume','delMaxLen'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',()=>{window.__cargoManual=true;});});
-    document.getElementById('cargoRecalc').addEventListener('click',()=>{window.__cargoManual=false;updateCargo();renderPreview();renderTruckViz();});
-    ['delAddress','delPhone','delDate','delWeight','delVolume','delMaxLen','delComment'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',()=>{renderPreview();renderTruckViz();});});
+    document.getElementById('cargoRecalc').addEventListener('click',()=>{window.__cargoManual=false;updateCargo();renderPreview();});
+    ['delAddress','delPhone','delDate','delWeight','delVolume','delMaxLen','delComment'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',()=>{renderPreview();});});
     ['delWeight','delVolume','delMaxLen'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('blur',()=>{attachZeroSelect(el);});});
     document.getElementById('prepayVal').textContent=document.getElementById('prepaySlider').value+' %';
     document.getElementById('deliveryDaysVal').textContent=document.getElementById('deliveryDaysSlider').value+' '+declOfNum(parseInt(document.getElementById('deliveryDaysSlider').value,10),['день','дня','дней']);
@@ -2168,7 +2139,7 @@ function initUI() {
     document.getElementById('btnShare').addEventListener('click', function(){ openShareModal(); });
     document.getElementById('btnSendPdf').addEventListener('click',openPdfModal);
     document.getElementById('btnCopy').addEventListener('click',copyShareLink);
-    document.getElementById('btnLogist').addEventListener('click',openLogistModal);
+    document.getElementById('btnLogist').addEventListener('click',sendToLogist);
     document.getElementById('btnLogistCopy').addEventListener('click',copyLogistText);
     document.getElementById('shareModal').addEventListener('click',e=>{if(e.target===document.getElementById('shareModal'))e.target.classList.remove('open');});
     document.getElementById('logistModal').addEventListener('click',e=>{if(e.target===document.getElementById('logistModal'))e.target.classList.remove('open');});

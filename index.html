@@ -329,7 +329,9 @@ table.inv tr.flash td{animation:rowFlash .9s ease-out}
         </div>
         <div class="inv-num-group">
           <span class="inv-num-label">Номер счёта:</span>
-          <input type="text" class="inv-num" id="invNumber" placeholder="СЧ-20261007-001">
+          <input type="text" class="inv-num" id="invNumber" placeholder="0001" title="Можно ввести любой номер, например б.н. Порядок автонумерации не собьётся">
+          <span class="inv-num-label">от</span>
+          <input type="date" class="inv-num" id="invDateInp" style="width:140px">
         </div>
         <div class="hint">Кликните по строке — она выделится, затем ▲ / ▼ двигают позицию, 📋 копирует выделенную позицию в конец списка</div>
       </div>
@@ -594,6 +596,7 @@ const COMPANY = {
 };
 
 function makeDefaultInvNumber(){
+  try{ if(window.CubicaJournal && window.CubicaJournal.nextNumber) return window.CubicaJournal.nextNumber('invoice'); }catch(e){}
   const d = new Date();
   const ymd = d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0');
   return 'СЧ-' + ymd + '-001';
@@ -730,6 +733,9 @@ const IS_BLANK = urlParams.get('blank')==='1';
 
 let ROWS=[],ROOMS=[],KP_META=null,PREFILL_BUYER=null,PREFILL_DEAL=null;
 let INVOICE_NUMBER = '';
+let INVOICE_DATE = ''; // ГГГГ-ММ-ДД, дата выставления счёта
+function todayISO(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function invDateRu(){const m=String(INVOICE_DATE||todayISO()).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'.'+m[2]+'.'+m[1]:new Date().toLocaleDateString('ru-RU');}
 /* Бренд счёта: Armstrong.by — если пришли из калькулятора Армстронга, иначе CUBICA.
    Менеджер может переключить вручную; выбор хранится в записи журнала (rec.brand) и уходит в КП. */
 let REC_TYPE = null, INVOICE_BRAND = null;
@@ -786,6 +792,7 @@ async function initData() {
       PREFILL_BUYER = rec.contractor || null;
       PREFILL_DEAL = rec.deal || null;
       INVOICE_NUMBER = rec.number || '';
+      try{ INVOICE_DATE = rec.invoiceDate || (rec.status && rec.status!=='draft' ? window.CubicaJournal.invoiceDate(rec) : ''); }catch(e){}
       REC_TYPE = rec.type || null;
       if(rec.brand === 'armstrong' || rec.brand === 'cubica') INVOICE_BRAND = rec.brand;
       console.log('[i5] Загружено из журнала:', rec.number, IS_BLANK ? '(пустой)' : '');
@@ -821,6 +828,7 @@ async function initData() {
       if(parsed.buyer&&typeof parsed.buyer==='object')PREFILL_BUYER=parsed.buyer;
       if(parsed.deal&&typeof parsed.deal==='object')PREFILL_DEAL=parsed.deal;
       if(parsed.invoiceNumber) INVOICE_NUMBER = String(parsed.invoiceNumber);
+      if(parsed.invoiceDate && /^\d{4}-\d{2}-\d{2}/.test(parsed.invoiceDate)) INVOICE_DATE = String(parsed.invoiceDate).slice(0,10);
       if(!REC_TYPE && parsed.type) REC_TYPE = String(parsed.type);
       if(!INVOICE_BRAND && (parsed.brand === 'armstrong' || parsed.brand === 'cubica')) INVOICE_BRAND = parsed.brand;
     }catch(e){console.warn('?data:',e);}
@@ -832,6 +840,7 @@ async function initData() {
       const rec = window.CubicaJournal.create({ series:'invoice' });
       rec.type = 'universal';
       rec.number = INVOICE_NUMBER || window.CubicaJournal.nextNumber('invoice');
+      if(INVOICE_DATE) rec.invoiceDate = INVOICE_DATE;
       rec.rows = ROWS.map(serializeRow);
       rec.reservePct = RESERVE_PCT;
       rec.brand = invoiceBrand();
@@ -967,6 +976,16 @@ function initUI() {
   function rowSum(r){return rowTotalQty(r)*(Number(r.price)||0);}
   function computeTotals(){let sub=0,vat=0,tot=0;for(const r of ROWS){const s=rowSum(r);const v=s*0.20;sub+=s;vat+=v;tot+=s+v;}invoiceTotals={subtotal:sub,vat,total:tot};}
 
+  function getInvoiceDate(){
+    const inp = document.getElementById('invDateInp');
+    const v = inp && inp.value ? inp.value : (INVOICE_DATE || todayISO());
+    INVOICE_DATE = v; return v;
+  }
+  function stampNumber(rec){
+    rec.number = getInvoiceNumber();
+    rec.invoiceDate = getInvoiceDate();
+    try{ if(!window.CubicaJournal.isAutoNumber('invoice', rec.number)) rec.numberManual = true; }catch(e){}
+  }
   function getInvoiceNumber(){
     const inp = document.getElementById('invNumber');
     const val = inp ? inp.value.trim() : INVOICE_NUMBER;
@@ -1382,6 +1401,27 @@ function initUI() {
       }
     });
   }
+  function lastPriceForBuyer(node){
+    try{
+      const nm=(document.getElementById('bName')||{}).value||'', unp=((document.getElementById('bUnp')||{}).value||'').replace(/\D/g,'');
+      if(!nm.trim() && !unp) return 0;
+      const norm=x=>String(x||'').toLowerCase().replace(/[«»"'\s]+/g,' ').trim();
+      let best=null, bestKey='';
+      window.CubicaJournal.all().forEach(r=>{
+        if(r.service || r.series!=='invoice' || r.id===currentRecordId) return;
+        const c=r.contractor||{}; const ru=String(c.unp||'').replace(/\D/g,'');
+        const same = unp ? ru===unp : (norm(c.name)===norm(nm));
+        if(!same) return;
+        const rows=r.rows||[]; let found=null;
+        for(let i=rows.length-1;i>=0;i--){ const w=rows[i]; if(!(Number(w.price)>0)) continue; if((w.nomId&&w.nomId===node.id)||(!w.nomId&&norm(w.label)===norm(node.name))){found=w;break;} }
+        if(!found) return;
+        const key=String(r.invoiceDate||r.createdAt||'')+'|'+String(r.createdAt||'');
+        if(key>bestKey){bestKey=key;best=found;}
+      });
+      return best?Number(best.price):0;
+    }catch(e){return 0;}
+  }
+  window.__lastPrice = lastPriceForBuyer;
   function applyPicker(){
     if(!pickerSelected.node)return;
     const idx=pickerTargetIdx;if(idx<0||idx>=ROWS.length){closePicker();return;}
@@ -1390,7 +1430,8 @@ function initUI() {
     if(node.unit)ROWS[idx].unit=node.unit;
     ROWS[idx].nomId = node.id;
     delete ROWS[idx].packOn;
-    { const eff = rowEff(ROWS[idx]); if(eff && eff.price > 0 && !(Number(ROWS[idx].price) > 0)) ROWS[idx].price = eff.price; }
+    { const eff = rowEff(ROWS[idx]); if(eff && eff.price > 0 && !(Number(ROWS[idx].price) > 0)) ROWS[idx].price = eff.price;
+      const lp = lastPriceForBuyer(node); if(lp > 0) ROWS[idx].price = lp; }
     roleConvert(ROWS[idx]);
     recalcRow(ROWS[idx]);
     if(NOMENCLATURE && NOMENCLATURE.tree){
@@ -1633,7 +1674,7 @@ function initUI() {
     try{updateCargo();}catch(e){}
     const deal=getDeal(),buyer=getBuyer();
     const invNo=getInvoiceNumber();
-    const invDate=new Date().toLocaleDateString('ru-RU');
+    const invDate=invDateRu();
     const deliveryText=deal.delivery==='pickup'?'Самовывоз: '+COMPANY.pickupAddress:'Доставка до адреса покупателя';
     const paymentFull=deal.payment>=100;
     const paymentClause=paymentFull?'Оплата производится в размере 100 % предоплаты.':'Оплата производится в размере '+deal.payment+' % предоплаты. Остаток суммы по данному счёту-договору подлежит оплате после подтверждения Поставщиком готовности товара к отгрузке. На момент отгрузки товар должен быть оплачен Покупателем полностью.';
@@ -1762,7 +1803,7 @@ function initUI() {
         rec.brand = invoiceBrand();
         if(Array.isArray(ROOMS) && ROOMS.length > 0) rec.rooms = ROOMS;
         if(KP_META) rec.meta = KP_META;
-        rec.number = getInvoiceNumber();
+        stampNumber(rec);
         rec.totals = window.CubicaJournal.computeTotals(rec.rows);
         
         // ★ Возвращаем payload, сформированный ядром журнала
@@ -1812,6 +1853,7 @@ function initUI() {
       vat: invoiceTotals.vat,
       currency:'BYN',
       invoiceNumber:getInvoiceNumber(),
+      invoiceDate:getInvoiceDate(),
       deal: { delivery:deal.delivery, payment:deal.payment, days:deal.days, deliveryData:deal.deliveryData },
       buyer: buyer,
       company: COMPANY,
@@ -2064,7 +2106,7 @@ function initUI() {
     if(Array.isArray(ROOMS) && ROOMS.length > 0) rec.rooms = ROOMS;
     if(KP_META) rec.meta = KP_META;
 
-    rec.number = getInvoiceNumber();
+    stampNumber(rec);
     rec.totals = window.CubicaJournal.computeTotals(rec.rows);
     if(rec.status === 'draft' && rec.rows.length) rec.status = 'invoiced';
 
@@ -2094,6 +2136,7 @@ function initUI() {
     const invNumInput = document.getElementById('invNumber');
     invNumInput.value = INVOICE_NUMBER || makeDefaultInvNumber();
     INVOICE_NUMBER = invNumInput.value;
+    { const di = document.getElementById('invDateInp'); di.value = INVOICE_DATE || todayISO(); INVOICE_DATE = di.value; di.addEventListener('input',()=>{ INVOICE_DATE = di.value || todayISO(); renderPreview(); }); }
 
     if(!ROWS.length){
       ROWS.push({ label:'Новая позиция', qtyCalc:1, qtyReserve:0, unit:'шт.', price:0 });
